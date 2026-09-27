@@ -291,7 +291,7 @@ namespace Pathologic2HeadTracking.Core
 
         private void BuildInput()
         {
-            _inputHandler = new InputHandler(_config, Logger);
+            _inputHandler = new InputHandler(_config);
             _inputHandler.OnTogglePressed += HandleToggle;
             _inputHandler.OnCycleTrackingModePressed += HandleCycleTrackingMode;
             _inputHandler.OnToggleYawModePressed += HandleToggleYawMode;

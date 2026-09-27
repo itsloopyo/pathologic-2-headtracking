@@ -123,15 +123,12 @@ namespace Pathologic2HeadTracking.ConfigTests.ConfigDifferential
 
         /// <summary>
         /// A key list as the bindings the mod polls, written as <see cref="LegacyReading.Bindings"/>
-        /// writes them; null when the list does not parse.
+        /// writes them.
         /// </summary>
         public static string Polled(string keyList)
         {
-            KeyBinding[] bindings;
-            string error;
-            if (!KeyBindings.TryParse(keyList, out bindings, out error)) return null;
             var items = new List<string>();
-            foreach (KeyBinding b in bindings)
+            foreach (KeyBinding b in HotkeyList.Parse(keyList))
             {
                 items.Add(((int)b.Modifiers).ToString(CultureInfo.InvariantCulture) + ":" + b.UnityKeyCode.ToString(CultureInfo.InvariantCulture));
             }

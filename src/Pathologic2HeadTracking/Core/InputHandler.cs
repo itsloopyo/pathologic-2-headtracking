@@ -1,5 +1,4 @@
 using System;
-using BepInEx.Logging;
 using CameraUnlock.Core.Input;
 using CameraUnlock.Core.Unity.Extensions;
 using Pathologic2HeadTracking.Config;
@@ -24,27 +23,15 @@ namespace Pathologic2HeadTracking.Core
         /// <summary>The bound keys, for the startup notification.</summary>
         public string HotkeySummary { get; }
 
-        public InputHandler(Pathologic2Config config, ManualLogSource logger)
+        public InputHandler(Pathologic2Config config)
         {
-            _toggleKeys = Parse("ToggleKey", config.ToggleKeyName, logger);
-            _cycleTrackingModeKeys = Parse("CycleTrackingModeKey", config.CycleTrackingModeKeyName, logger);
-            _yawModeKeys = Parse("YawModeKey", config.YawModeKeyName, logger);
+            _toggleKeys = HotkeyList.Parse(config.ToggleKeyName);
+            _cycleTrackingModeKeys = HotkeyList.Parse(config.CycleTrackingModeKeyName);
+            _yawModeKeys = HotkeyList.Parse(config.YawModeKeyName);
             HotkeySummary =
                 "[" + config.ToggleKeyName + "] Toggle, " +
                 "[" + config.CycleTrackingModeKeyName + "] Cycle Mode, " +
                 "[" + config.YawModeKeyName + "] Yaw";
-        }
-
-        // The table's hotkey codec has read every list of a loaded file. Only a legacy import the
-        // owner deferred, over a key with no name, hands one over that does not parse; that
-        // action then has no keys this session.
-        private static KeyBinding[] Parse(string row, string text, ManualLogSource logger)
-        {
-            KeyBinding[] bindings;
-            string error;
-            if (KeyBindings.TryParse(text, out bindings, out error)) return bindings;
-            logger.LogError(row + "=" + text + " is not a hotkey list (" + error + "), so it has no keys this session.");
-            return new KeyBinding[0];
         }
 
         public void CheckInput()

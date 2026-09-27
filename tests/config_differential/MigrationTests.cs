@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using CameraUnlock.Core.Config;
 using CameraUnlock.Core.Config.Testing;
+using CameraUnlock.Core.Input;
 using Pathologic2HeadTracking.Config;
 using Pathologic2HeadTracking.Legacy;
 using UnityEngine;
@@ -114,6 +115,7 @@ namespace Pathologic2HeadTracking.ConfigTests.ConfigDifferential
             Assert.True(failures.Count == 0, string.Join("\n", failures.Take(40).ToArray()));
             Assert.True(migrated > 500, migrated + " inputs migrated");
             Assert.True(created == 1, created + " inputs were a first start");
+            Assert.True(deferred > 0, "no input deferred, so nothing checks what a deferred session polls");
             Assert.True(refused + deferred < migrated / 5, refused + " refused by BepInEx and " + deferred + " deferred, of " + migrated);
         }
 
@@ -533,7 +535,6 @@ namespace Pathologic2HeadTracking.ConfigTests.ConfigDifferential
             foreach (KeyValuePair<string, string> action in polled)
             {
                 string bindings = Migration.Polled(action.Value);
-                if (bindings == null) continue;
                 string published = import.Hotkeys[action.Key];
                 string key = action.Key == "Toggle" ? "ToggleKey" : action.Key + "Key";
                 if (IsModifier(modifierKeys[key]))
@@ -593,7 +594,9 @@ namespace Pathologic2HeadTracking.ConfigTests.ConfigDifferential
         {
             foreach (string list in new[] { c.ToggleKeyName, c.CycleTrackingModeKeyName, c.YawModeKeyName })
             {
-                if (Migration.Polled(list) == null) return list;
+                KeyBinding[] bindings;
+                string error;
+                if (!KeyBindings.TryParse(list, out bindings, out error)) return list;
             }
             return null;
         }
