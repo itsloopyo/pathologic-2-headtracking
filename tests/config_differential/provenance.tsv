@@ -1,0 +1,25 @@
+# What the differential test compares, and where each file came from.
+# Columns: role, source (commit:path, a release asset, or the path in this repo), sha256 of the bytes.
+# The one published build is the rolling dev pre-release, built from 59351e4. There is no v* release and no
+# predecessor repo (core's data/config-format.json records this repo as renamed from pathalogic-2-headtracking,
+# the name the dev pre-release was published under). Config/ConfigManager.cs is the reader that build read the
+# .cfg with; the oracle is that file byte for byte. The frozen reader in src/Pathologic2HeadTracking/Legacy is
+# ConfigManager.cs at ebf8ecd, the same bytes, restructured to fill LegacyConfig and write nothing, with every
+# core constant it read written as its value.
+published reader	59351e4:src/Pathologic2HeadTracking/Config/ConfigManager.cs	0ff7f55b17ce689af48babf716d448ade052a7c339ceede4915e097462f9e65b
+frozen from	ebf8ecd:src/Pathologic2HeadTracking/Config/ConfigManager.cs	0ff7f55b17ce689af48babf716d448ade052a7c339ceede4915e097462f9e65b
+oracle copy	tests/config_differential/Oracle/ConfigManager.cs	0ff7f55b17ce689af48babf716d448ade052a7c339ceede4915e097462f9e65b
+frozen reader	src/Pathologic2HeadTracking/Legacy/LegacyConfig.cs	fbe2b2c60a936e9862d038d20e63accc79708351b39a1f5e5fd1796e7d823b5f
+frozen reader	src/Pathologic2HeadTracking/Legacy/LegacyConfigReader.cs	3c290ecdfbd4246fe3ef470bd07109da1e4ba36ed6b6a46f1c94a611ed261cef
+BepInEx 5	vendor/bepinex/BepInEx_win_x64.zip	82f9878551030f54657792c0740d9d51a09500eeae1fba21106b0c441e6732c4
+# BepInEx 5.4.23.5, unchanged since the dev build (the dev installer ZIP carries the same archive). The test and the
+# first-run harness ran its BepInEx/core/BepInEx.dll (sha256 8255b28902886085c578b9e427d3073c97002db85176d2090cdeda90ef14ce70),
+# which the game loads.
+# No published build shipped the plugin .cfg, in its ZIP or as a launcher-manifest.json seed (the dev manifest seeds
+# only BepInEx/config/BepInEx.cfg), so the input is what the build writes at its first start: the .cfg the dev
+# pre-release's own plugins/Pathologic2HeadTracking.dll, taken from its installer ZIP (the ZIP's SHA-256 matches the
+# digest GitHub reports for the asset), writes when its ConfigManager.Initialize runs on a ConfigFile at a path with
+# no file and the plugin's BepInPlugin metadata (v0.0.0), as BaseUnityPlugin builds it, on .NET Framework 4.8 with the
+# Unity reference stubs in src/Pathologic2HeadTracking/libs.
+input source	release dev Pathologic2HeadTracking-dev-installer.zip 38358e43cac33bbb93d176d22c66c736087db44b03bddb584d7ddbf3b597023b plugins/Pathologic2HeadTracking.dll 392aaa77128f4d63a062c36d37aca04111865de0b092106a186c1a348b747d88	-
+input	tests/config_differential/data/first-run/dev.cfg	5270d1c286f8da7518825e55ed3c8508bd3a48c0c2fbcce3a30f98de35cceb9d

@@ -13,6 +13,7 @@ using Pathologic2HeadTracking.CameraRig;
 using Pathologic2HeadTracking.Config;
 using Pathologic2HeadTracking.Diagnostics;
 using Pathologic2HeadTracking.Game;
+using Pathologic2HeadTracking.Legacy;
 using UnityEngine;
 
 namespace Pathologic2HeadTracking.Core
@@ -82,8 +83,14 @@ namespace Pathologic2HeadTracking.Core
         {
             Logger.LogInfo(PluginName + " v" + PluginVersion + " initializing...");
 
+            // The frozen reader binds every definition with saving off and writes nothing. The
+            // runtime binds the same definitions after it and writes the file once, as the first
+            // Bind with saving on used to.
+            LegacyConfigReader.Read(Config);
+            Config.SaveOnConfigSet = true;
             _config = new ConfigManager();
             _config.Initialize(Config);
+            Config.Save();
             if (_config.LogFrameTiming.Value) _frameTiming = new FrameTimingLog(Logger);
 
             // Held rather than written at each call site. The game reflection resolve
