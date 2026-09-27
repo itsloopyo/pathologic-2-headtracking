@@ -1,46 +1,61 @@
 using System;
+using BepInEx.Logging;
+using CameraUnlock.Core.Input;
 using CameraUnlock.Core.Unity.Extensions;
 using Pathologic2HeadTracking.Config;
 using UnityEngine;
 
 namespace Pathologic2HeadTracking.Core
 {
+    /// <summary>
+    /// Polls the hotkey lists from CameraUnlock.ini. Every entry of a list fires its action, the
+    /// Ctrl+Shift chords included.
+    /// </summary>
     public sealed class InputHandler
     {
-        private readonly ConfigManager _config;
+        private readonly KeyBinding[] _toggleKeys;
+        private readonly KeyBinding[] _cycleTrackingModeKeys;
+        private readonly KeyBinding[] _yawModeKeys;
 
         public event Action OnTogglePressed;
         public event Action OnCycleTrackingModePressed;
         public event Action OnToggleYawModePressed;
-        public event Action OnToggleReticlePressed;
 
-        public KeyCode ToggleKey { get { return _config.ToggleKey.Value; } }
-        public KeyCode CycleTrackingModeKey { get { return _config.CycleTrackingModeKey.Value; } }
-        public KeyCode YawModeKey { get { return _config.YawModeKey.Value; } }
-        public KeyCode ToggleReticleKey { get { return _config.ToggleReticleKey.Value; } }
+        /// <summary>The bound keys, for the startup notification.</summary>
+        public string HotkeySummary { get; }
 
-        public InputHandler(ConfigManager config)
+        public InputHandler(Pathologic2Config config, ManualLogSource logger)
         {
-            _config = config;
+            _toggleKeys = Parse("ToggleKey", config.ToggleKeyName, logger);
+            _cycleTrackingModeKeys = Parse("CycleTrackingModeKey", config.CycleTrackingModeKeyName, logger);
+            _yawModeKeys = Parse("YawModeKey", config.YawModeKeyName, logger);
+            HotkeySummary =
+                "[" + config.ToggleKeyName + "] Toggle, " +
+                "[" + config.CycleTrackingModeKeyName + "] Cycle Mode, " +
+                "[" + config.YawModeKeyName + "] Yaw";
+        }
+
+        // The table's hotkey codec has read every list of a loaded file. Only a legacy import the
+        // owner deferred, over a key with no name, hands one over that does not parse; that
+        // action then has no keys this session.
+        private static KeyBinding[] Parse(string row, string text, ManualLogSource logger)
+        {
+            KeyBinding[] bindings;
+            string error;
+            if (KeyBindings.TryParse(text, out bindings, out error)) return bindings;
+            logger.LogError(row + "=" + text + " is not a hotkey list (" + error + "), so it has no keys this session.");
+            return new KeyBinding[0];
         }
 
         public void CheckInput()
         {
-            // Common case: nothing pressed this frame. Skip the GetKeyDown probes and
-            // the ConfigEntry reads behind them.
+            // Common case: nothing pressed this frame. Skip the key probes behind it.
             if (!Input.anyKeyDown)
                 return;
 
-            Dispatch(_config.ToggleKey.Value, ChordHotkeys.ToggleLetter, OnTogglePressed);
-            Dispatch(_config.CycleTrackingModeKey.Value, ChordHotkeys.PositionLetter, OnCycleTrackingModePressed);
-            Dispatch(_config.YawModeKey.Value, ChordHotkeys.FourthToggleLetter, OnToggleYawModePressed);
-            Dispatch(_config.ToggleReticleKey.Value, ChordHotkeys.FifthToggleLetter, OnToggleReticlePressed);
-        }
-
-        private static void Dispatch(KeyCode primary, KeyCode chordLetter, Action handler)
-        {
-            if (ChordHotkeys.IsActionPressed(primary, chordLetter))
-                handler?.Invoke();
+            if (KeyBindingInput.IsTriggered(_toggleKeys)) OnTogglePressed?.Invoke();
+            if (KeyBindingInput.IsTriggered(_cycleTrackingModeKeys)) OnCycleTrackingModePressed?.Invoke();
+            if (KeyBindingInput.IsTriggered(_yawModeKeys)) OnToggleYawModePressed?.Invoke();
         }
     }
 }

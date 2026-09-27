@@ -87,6 +87,13 @@ try {
     exit 1
 }
 
+try {
+    Assert-ReleaseNotBelowCanonicalSince -RepoRoot $projectDir -Version $Version
+} catch {
+    Write-Host "Error: $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+}
+
 $tagName = "v$Version"
 
 # Preconditions are the whole safety net. Each one exits non-zero with a

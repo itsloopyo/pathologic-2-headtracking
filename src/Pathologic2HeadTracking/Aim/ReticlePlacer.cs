@@ -66,9 +66,6 @@ namespace Pathologic2HeadTracking.Aim
             _cache = new PerFrameCache<ReticlePlacement>(Compute);
         }
 
-        /// <summary>Whether the mod's own aim dot is switched on.</summary>
-        public bool Enabled { get; set; }
-
         /// <summary>
         /// The cast, once the physics layers have resolved. Null until then, and the
         /// marker falls back to the aim direction while it is.
@@ -84,11 +81,10 @@ namespace Pathologic2HeadTracking.Aim
         /// <summary>
         /// Computes this frame's placement if nothing has asked for it yet.
         ///
-        /// Both the other callers are optional - IMGUIReticle skips its provider while
-        /// the dot is switched off, and the geometry log is behind a config flag - and
-        /// the canvas hook that moves the game's own prompt consumes whatever was last
-        /// computed. Without a caller that always runs, switching the dot off froze the
-        /// prompt at its last offset.
+        /// Neither other caller runs every frame - IMGUIReticle asks only while OnGUI
+        /// draws it, and the geometry log is behind a config flag - and the canvas hook
+        /// that moves the game's own prompt consumes whatever was last computed. Without
+        /// a caller that always runs, the prompt would freeze at its last offset.
         /// </summary>
         public void Refresh()
         {
@@ -116,7 +112,7 @@ namespace Pathologic2HeadTracking.Aim
         /// <summary>
         /// Whether the game's own interaction prompt is moved this frame. Separate
         /// from whether the mod's dot is drawn: the prompt is the game's reticle and
-        /// it follows the aim point whether or not the player wants a dot as well.
+        /// it follows the aim point whenever gameplay is active.
         /// </summary>
         public bool ShouldMoveStockPrompt
         {
@@ -132,8 +128,7 @@ namespace Pathologic2HeadTracking.Aim
         {
             get
             {
-                return Enabled
-                       && _gameStateDetector.IsGameplayActive
+                return _gameStateDetector.IsGameplayActive
                        && !GameReflection.IsInteractionIconVisible;
             }
         }

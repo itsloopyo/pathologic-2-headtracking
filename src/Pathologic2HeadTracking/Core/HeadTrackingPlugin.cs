@@ -1,10 +1,11 @@
 using System;
+using System.Collections.Generic;
 using BepInEx;
+using CameraUnlock.Core.Config;
 using CameraUnlock.Core.Data;
 using CameraUnlock.Core.Processing;
 using CameraUnlock.Core.Protocol;
 using CameraUnlock.Core.Tracking;
-using CameraUnlock.Core.Unity.Extensions;
 using CameraUnlock.Core.Unity.Rendering;
 using CameraUnlock.Core.Unity.Tracking;
 using CameraUnlock.Core.Unity.UI;
@@ -13,7 +14,6 @@ using Pathologic2HeadTracking.CameraRig;
 using Pathologic2HeadTracking.Config;
 using Pathologic2HeadTracking.Diagnostics;
 using Pathologic2HeadTracking.Game;
-using Pathologic2HeadTracking.Legacy;
 using UnityEngine;
 
 namespace Pathologic2HeadTracking.Core
@@ -37,6 +37,7 @@ namespace Pathologic2HeadTracking.Core
 
         private const float StartupNotificationSeconds = 4f;
         private const float StatusNotificationSeconds = 1.5f;
+        private const float ConfigNotificationSeconds = 8f;
         private const int ReticleBaseSizeAt1080p = 6;
         private const int ReticleOutlineWidthAt1080p = 2;
         private const int TrackingModeCount = 3;
@@ -49,7 +50,20 @@ namespace Pathologic2HeadTracking.Core
 
         public bool TrackingEnabled { get; private set; }
 
-        private ConfigManager _config;
+        // Pathologic 2's camera pitches the opposite way to the tracker's convention: Unity's
+        // Euler angles are positive-clockwise about +X, so ViewMatrixModifier's
+        // Quaternion.Euler(pitch, ...) turns the view DOWN for a positive pitch. Measured, not
+        // assumed: holding a +20 wire pitch with no inversion logged applied[turnU=-0.342],
+        // which is sin(-20 degrees). Yaw and roll pass through, the triple the-forest,
+        // easy-delivery-co, outer-wilds and superliminal ship for the same controller; the-forest
+        // records that deriving it from the tracker's wire frame gave the opposite for yaw and
+        // roll and was wrong in game.
+        private static readonly SensitivitySettings RotationAxes =
+            new SensitivitySettings(1f, 1f, 1f, invertYaw: false, invertPitch: true, invertRoll: false);
+
+        private Pathologic2Config _config;
+        private ConfigOwner<Pathologic2Config> _configOwner;
+        private readonly List<string> _configMessages = new List<string>();
         private OpenTrackReceiver _receiver;
         private TrackingProcessor _processor;
         private PoseInterpolator _interpolator;
@@ -83,15 +97,8 @@ namespace Pathologic2HeadTracking.Core
         {
             Logger.LogInfo(PluginName + " v" + PluginVersion + " initializing...");
 
-            // The frozen reader binds every definition with saving off and writes nothing. The
-            // runtime binds the same definitions after it and writes the file once, as the first
-            // Bind with saving on used to.
-            LegacyConfigReader.Read(Config);
-            Config.SaveOnConfigSet = true;
-            _config = new ConfigManager();
-            _config.Initialize(Config);
-            Config.Save();
-            if (_config.LogFrameTiming.Value) _frameTiming = new FrameTimingLog(Logger);
+            LoadConfig();
+            if (_config.LogFrameTiming) _frameTiming = new FrameTimingLog(Logger);
 
             // Held rather than written at each call site. The game reflection resolve
             // is retried until it takes, and a lambda there would allocate a fresh
@@ -125,8 +132,8 @@ namespace Pathologic2HeadTracking.Core
             _aimGeometryLog = new AimGeometryLog(
                 Logger, _cameraController, _reticlePlacer, _leanClamp, _zoom);
 
-            bool listening = _receiver.Start(_config.UDPPort.Value);
-            TrackingEnabled = _config.EnabledOnStartup.Value;
+            bool listening = _receiver.Start(_config.UdpPort);
+            TrackingEnabled = _config.EnableOnStartup;
             _initialized = true;
 
             Logger.LogInfo(PluginName + " initialized. Tracking "
@@ -136,14 +143,84 @@ namespace Pathologic2HeadTracking.Core
             // "Listening on ..." underneath that contradicts it and sends the player
             // looking at their tracker instead of the port.
             if (listening)
-                Logger.LogInfo("Listening on UDP port " + _config.UDPPort.Value);
+                Logger.LogInfo("Listening on UDP port " + _config.UdpPort);
 
-            if (_config.ShowStartupNotification.Value)
+            if (_config.ShowStartupNotification)
             {
                 string status = TrackingEnabled ? "Head Tracking: ON" : "Head Tracking: OFF";
-                _notificationUI.ShowNotification(status + "\n" + BuildHotkeyInfo(),
+                _notificationUI.ShowNotification(status + "\n" + _inputHandler.HotkeySummary,
                     StartupNotificationSeconds);
             }
+
+            foreach (string message in _configMessages)
+            {
+                _notificationUI.ShowNotification(message, NotificationType.Warning, ConfigNotificationSeconds);
+            }
+            _configMessages.Clear();
+        }
+
+        /// <summary>
+        /// The settings live in BepInEx\config\CameraUnlock.ini, read and written by core's config
+        /// owner, with rows set to default following the player's Defaults.ini. Nothing is bound
+        /// through BepInEx's ConfigFile at runtime, so ConfigurationManager does not list them.
+        /// The plugin's .cfg, which earlier builds read, is imported once while CameraUnlock.ini is
+        /// absent and never written.
+        /// </summary>
+        private void LoadConfig()
+        {
+            _configOwner = new ConfigOwner<Pathologic2Config>(
+                Pathologic2ConfigOwner.Options(Config, DefaultsFile.PerUser(), message =>
+                {
+                    Logger.LogWarning(message);
+                    _configMessages.Add(message);
+                }));
+            ConfigLoadResult<Pathologic2Config> loaded = _configOwner.Load();
+            bool usable = loaded.Status == ConfigLoadStatus.Canonical
+                          || loaded.Status == ConfigLoadStatus.Migrated
+                          || loaded.Status == ConfigLoadStatus.Created;
+            WriteConfigLog(loaded.Log, loaded.Diagnostics, usable);
+            Logger.LogInfo("Config: " + loaded.Status);
+
+            // The published build did not load at all on a .cfg BepInEx refused to read.
+            if (loaded.Status == ConfigLoadStatus.LegacyRefused)
+            {
+                throw new InvalidOperationException(loaded.Reason);
+            }
+            _config = loaded.Config;
+        }
+
+        // The owner writes each diagnostic as "<path>: <description>" among lines that only report
+        // what it did, so the complaints are picked out by their text.
+        private void WriteConfigLog(IEnumerable<string> lines, IEnumerable<CanonicalDiagnostic> diagnostics, bool usable)
+        {
+            var complaints = new HashSet<string>();
+            foreach (CanonicalDiagnostic diagnostic in diagnostics) complaints.Add(diagnostic.Describe());
+            foreach (string line in lines)
+            {
+                bool complaint = false;
+                foreach (string c in complaints)
+                {
+                    if (line.EndsWith(c, StringComparison.Ordinal)) complaint = true;
+                }
+                if (usable && !complaint) Logger.LogInfo(line);
+                else Logger.LogWarning(line);
+            }
+        }
+
+        /// <summary>
+        /// Called after a toggle has applied its new value. A save that fails is logged and the
+        /// session keeps the new value.
+        /// </summary>
+        private void SaveConfig(Action<Pathologic2Config> change)
+        {
+            ConfigSaveResult saved = _configOwner.Save(change);
+            if (saved.Status == ConfigSaveStatus.Saved)
+            {
+                foreach (string line in saved.Log) Logger.LogInfo(line);
+                return;
+            }
+            foreach (string line in saved.Log) Logger.LogWarning(line);
+            Logger.LogWarning("Config not saved (" + saved.Status + "): " + saved.Reason + " The change applies to this session only.");
         }
 
         /// <summary>
@@ -158,27 +235,9 @@ namespace Pathologic2HeadTracking.Core
 
             _processor = new TrackingProcessor
             {
-                LocalSmoothing = _config.LocalSmoothing.Value,
-                RemoteSmoothing = _config.RemoteSmoothing.Value,
-                // Pitch negated, yaw and roll passed through. Taken from the Unity
-                // mods that drive the same ViewMatrixTrackingController rather than
-                // re-derived - the-forest, easy-delivery-co, outer-wilds and
-                // superliminal all ship this exact triple, and the-forest's header
-                // records that deriving it from the tracker's documented wire frame
-                // produced the opposite for yaw and roll and was wrong in game.
-                //
-                // Pitch is the one the engine explains: Unity's Euler angles are
-                // positive-clockwise about +X, so ViewMatrixModifier's
-                // Quaternion.Euler(pitch, ...) turns the view DOWN for a positive
-                // pitch. Measured here, not assumed: holding a +20 wire pitch with no
-                // inversion logged applied[turnU=-0.342], which is sin(-20 degrees).
-                Sensitivity = new SensitivitySettings(
-                    _config.YawSensitivity.Value,
-                    _config.PitchSensitivity.Value,
-                    _config.RollSensitivity.Value,
-                    invertYaw: false,
-                    invertPitch: true,
-                    invertRoll: false),
+                LocalSmoothing = _config.LocalSmoothing,
+                RemoteSmoothing = _config.RemoteSmoothing,
+                Sensitivity = RotationAxes,
                 Deadzone = DeadzoneSettings.None
             };
             _interpolator = new PoseInterpolator();
@@ -192,22 +251,17 @@ namespace Pathologic2HeadTracking.Core
             // without a flip. Inverting here instead of at the camera would land ahead
             // of the processor's clamp and hand the forward lean the 0.10m backward
             // budget. ViewMatrixModifier does the transform-space flip itself.
-            PositionSettings basePositionSettings = PositionSettings.Symmetric(
-                _config.PositionSensitivityX.Value,
-                _config.PositionSensitivityY.Value,
-                _config.PositionSensitivityZ.Value,
-                _config.PositionLimitX.Value,
-                _config.PositionLimitY.Value,
-                _config.PositionLimitZ.Value,
-                _config.PositionLimitZBack.Value,
-                _config.LocalSmoothing.Value,
-                _config.RemoteSmoothing.Value,
+            PositionSettings limits = _config.Position;
+            PositionSettings basePositionSettings = new PositionSettings(
+                1f, 1f, 1f,
+                limits.LimitX, limits.LimitY, limits.LimitYDown, limits.LimitZ, limits.LimitZBack,
+                _config.LocalSmoothing,
+                _config.RemoteSmoothing,
                 invertX: true, invertY: false, invertZ: false);
 
             _positionProcessor = new PositionProcessor
             {
-                Settings = basePositionSettings,
-                TrackerPivotForward = _config.TrackerPivotForward.Value
+                Settings = basePositionSettings
             };
             _positionInterpolator = new PositionInterpolator();
 
@@ -222,11 +276,12 @@ namespace Pathologic2HeadTracking.Core
                 trackingSource, _processor, _interpolator,
                 _positionProcessor, _positionInterpolator,
                 () => GameReflection.MainCamera);
-            _cameraController.WorldSpaceYaw = _config.WorldSpaceYaw.Value;
+            _cameraController.WorldSpaceYaw = _config.WorldSpaceYaw;
 
-            SetTrackingMode(_config.PositionEnabled.Value
-                ? TrackingMode.RotationAndPosition
-                : TrackingMode.RotationOnly);
+            // Seed the mode from config so the first cycle press moves away from the current mode
+            // rather than back to it. The table reads a pair that names no mode (both off) as its
+            // defaults, so the pair always decodes.
+            SetTrackingMode(TrackingModeChannels.Decode(_config.RotationEnabled, _config.PositionEnabled).Value);
             _cameraController.Enable();
 
             // After the controller, so its callback is first on Camera.onPreCull.
@@ -236,21 +291,17 @@ namespace Pathologic2HeadTracking.Core
 
         private void BuildInput()
         {
-            _inputHandler = new InputHandler(_config);
+            _inputHandler = new InputHandler(_config, Logger);
             _inputHandler.OnTogglePressed += HandleToggle;
             _inputHandler.OnCycleTrackingModePressed += HandleCycleTrackingMode;
             _inputHandler.OnToggleYawModePressed += HandleToggleYawMode;
-            _inputHandler.OnToggleReticlePressed += HandleToggleReticle;
         }
 
         private void BuildUI()
         {
             _notificationUI = new NotificationUI();
 
-            _reticlePlacer = new ReticlePlacer(_cameraController, _gameStateDetector)
-            {
-                Enabled = _config.ShowReticle.Value
-            };
+            _reticlePlacer = new ReticlePlacer(_cameraController, _gameStateDetector);
 
             _stockPrompt = new StockPrompt(_reticlePlacer);
             _stockPrompt.Enable();
@@ -261,16 +312,8 @@ namespace Pathologic2HeadTracking.Core
             _aimReticle.OutlineWidthAt1080p = ReticleOutlineWidthAt1080p;
             _aimReticle.ReticleColor = Color.white;
             _aimReticle.OutlineColor = Color.black;
-            _aimReticle.IsVisible = _reticlePlacer.Enabled;
+            _aimReticle.IsVisible = true;
             _aimReticle.Initialize(_reticlePlacer.TryGetScreenPosition);
-        }
-
-        private string BuildHotkeyInfo()
-        {
-            return "[" + _inputHandler.ToggleKey + "/Ctrl+Shift+" + ChordHotkeys.ToggleLetter + "] Toggle, "
-                 + "[" + _inputHandler.CycleTrackingModeKey + "/Ctrl+Shift+" + ChordHotkeys.PositionLetter + "] Cycle Mode, "
-                 + "[" + _inputHandler.YawModeKey + "/Ctrl+Shift+" + ChordHotkeys.FourthToggleLetter + "] Yaw, "
-                 + "[" + _inputHandler.ToggleReticleKey + "/Ctrl+Shift+" + ChordHotkeys.FifthToggleLetter + "] Reticle";
         }
 
         private void Update()
@@ -304,7 +347,7 @@ namespace Pathologic2HeadTracking.Core
             // the resolve attempt in Awake can legitimately come up empty.
             GameReflection.Initialize(_logInfo, _logWarning);
             EnsurePhysicsLayersResolved();
-            if (_config.LogSceneSurvey.Value && _gameStateDetector.IsGameplayActive)
+            if (_config.LogSceneSurvey && _gameStateDetector.IsGameplayActive)
                 _sceneSurvey.WriteOnce();
         }
 
@@ -319,15 +362,15 @@ namespace Pathologic2HeadTracking.Core
             if (_aimTrace != null || !GameReflection.Resolved) return;
             if (GameReflection.MainCamera == null) return;
 
-            _aimTrace = new AimTrace(_config.AimLayers.Value, _config.AimNpcHitLayers.Value);
+            _aimTrace = new AimTrace(string.Join(",", _config.AimLayers), string.Join(",", _config.AimNpcHitLayers));
             _reticlePlacer.AimTrace = _aimTrace;
             _aimGeometryLog.AimTrace = _aimTrace;
 
-            LayerMaskResolver collisionLayers = LayerMaskResolver.Resolve(_config.CollisionLayers.Value);
+            LayerMaskResolver collisionLayers = LayerMaskResolver.Resolve(string.Join(",", _config.CollisionLayers));
             _leanClamp.Arm(
                 collisionLayers.Mask,
-                _config.CollisionMargin.Value,
-                _config.CollisionReleaseSmoothing.Value);
+                _config.CollisionMargin,
+                _config.CollisionReleaseSmoothing);
 
             Logger.LogInfo("Physics layers in this build: " + LayerMaskResolver.DescribeAllLayers());
             Logger.LogInfo("Aim layers: " + _aimTrace.ResolvedLayerNames);
@@ -340,7 +383,7 @@ namespace Pathologic2HeadTracking.Core
             if (!_aimTrace.HasMask)
                 Logger.LogWarning("Aim layer mask is empty - the reticle falls back to the aim direction.");
 
-            if (_config.CollisionEnabled.Value && !_leanClamp.HasMask)
+            if (_config.CollisionEnabled && !_leanClamp.HasMask)
                 Logger.LogWarning("Collision layer mask is empty - the lean clamp cannot run.");
         }
 
@@ -360,7 +403,7 @@ namespace Pathologic2HeadTracking.Core
             // and the log reports frames of contact while nothing at all is leaning.
             _leanClamp.Apply(
                 shouldTrack && _receiver.IsReceiving,
-                _config.CollisionEnabled.Value);
+                _config.CollisionEnabled);
 
             _cameraController.ProcessFrame(shouldTrack);
             _frameTiming?.EndLateUpdate(started);
@@ -373,7 +416,7 @@ namespace Pathologic2HeadTracking.Core
 
             if (_initialized) _reticlePlacer.Refresh();
 
-            if (_initialized && _config.LogAimGeometry.Value)
+            if (_initialized && _config.LogAimGeometry)
                 _aimGeometryLog.Write();
             _frameTiming?.EndGUI(started);
         }
@@ -387,7 +430,6 @@ namespace Pathologic2HeadTracking.Core
                 _inputHandler.OnTogglePressed -= HandleToggle;
                 _inputHandler.OnCycleTrackingModePressed -= HandleCycleTrackingMode;
                 _inputHandler.OnToggleYawModePressed -= HandleToggleYawMode;
-                _inputHandler.OnToggleReticlePressed -= HandleToggleReticle;
             }
             if (_gameStateDetector != null)
                 _gameStateDetector.StateChanged -= OnGameStateChanged;
@@ -398,6 +440,7 @@ namespace Pathologic2HeadTracking.Core
             _receiver?.Dispose();
         }
 
+        /// <summary>Turns head tracking on or off for this session. Never saved.</summary>
         private void HandleToggle()
         {
             TrackingEnabled = !TrackingEnabled;
@@ -423,13 +466,23 @@ namespace Pathologic2HeadTracking.Core
             string label = "Tracking: " + _trackingMode.Description();
             _notificationUI.ShowNotification(label, NotificationType.Info, StatusNotificationSeconds);
             Logger.LogInfo(label);
+
+            bool rotation = _cameraController.RotationEnabled;
+            bool position = _cameraController.PositionEnabled;
+            SaveConfig(c =>
+            {
+                c.RotationEnabled = rotation;
+                c.PositionEnabled = position;
+            });
         }
 
         private void SetTrackingMode(TrackingMode mode)
         {
             _trackingMode = mode;
-            _cameraController.RotationEnabled = mode != TrackingMode.PositionOnly;
-            _cameraController.PositionEnabled = mode != TrackingMode.RotationOnly;
+            bool rotation, position;
+            TrackingModeChannels.Encode(mode, out rotation, out position);
+            _cameraController.RotationEnabled = rotation;
+            _cameraController.PositionEnabled = position;
         }
 
         private void HandleToggleYawMode()
@@ -440,22 +493,9 @@ namespace Pathologic2HeadTracking.Core
                 NotificationType.Info,
                 StatusNotificationSeconds);
             Logger.LogInfo("Yaw mode: " + (_cameraController.WorldSpaceYaw ? "world-locked" : "camera-local"));
-        }
 
-        private void HandleToggleReticle()
-        {
-            _reticlePlacer.Enabled = !_reticlePlacer.Enabled;
-            _aimReticle.IsVisible = _reticlePlacer.Enabled;
-
-            // Only the mod's own dot. The game's interaction prompt keeps following the
-            // aim point either way: it is the game's marker, and leaving it at the
-            // centre of a decoupled view would point it at the wrong thing.
-            string toast = _reticlePlacer.Enabled ? "Aim dot: ON" : "Aim dot: OFF";
-            _notificationUI.ShowNotification(
-                toast,
-                _reticlePlacer.Enabled ? NotificationType.Success : NotificationType.Warning,
-                StatusNotificationSeconds);
-            Logger.LogInfo(toast);
+            bool worldSpaceYaw = _cameraController.WorldSpaceYaw;
+            SaveConfig(c => c.WorldSpaceYaw = worldSpaceYaw);
         }
 
         private void OnGameStateChanged(GameState newState)

@@ -20,7 +20,7 @@ namespace Pathologic2HeadTracking.Core
         private const long NoDataWarningMs = 15000;
 
         private readonly OpenTrackReceiver _receiver;
-        private readonly ConfigManager _config;
+        private readonly Pathologic2Config _config;
         private readonly NotificationUI _notificationUI;
         private readonly ManualLogSource _logger;
         private readonly TrackerSilenceTimer _silence = new TrackerSilenceTimer(NoDataWarningMs);
@@ -37,7 +37,7 @@ namespace Pathologic2HeadTracking.Core
 
         public TrackerConnectionMonitor(
             OpenTrackReceiver receiver,
-            ConfigManager config,
+            Pathologic2Config config,
             NotificationUI notificationUI,
             ManualLogSource logger)
         {
@@ -64,7 +64,7 @@ namespace Pathologic2HeadTracking.Core
                 ? "OpenTrack connection established"
                 : "OpenTrack connection lost");
 
-            if (_config.ShowConnectionNotifications.Value)
+            if (_config.ShowConnectionNotifications)
             {
                 if (isReceiving) _notificationUI.ShowConnectionEstablished();
                 else _notificationUI.ShowConnectionLost();
@@ -83,7 +83,7 @@ namespace Pathologic2HeadTracking.Core
             _hasCachedConnectionLocality = true;
 
             float effective = SmoothingUtils.GetEffectiveSmoothing(
-                _config.LocalSmoothing.Value, _config.RemoteSmoothing.Value, isRemoteConnection);
+                _config.LocalSmoothing, _config.RemoteSmoothing, isRemoteConnection);
             _logger.LogInfo("Tracker source is " + (isRemoteConnection ? "remote" : "local")
                             + ", smoothing=" + effective.ToString("F2"));
         }
@@ -100,9 +100,9 @@ namespace Pathologic2HeadTracking.Core
 
             _logger.LogWarning(string.Format(
                 "No tracker data on UDP port {0} after {1}s. Send OpenTrack UDP to this "
-                + "machine on that port, or set UDPPort under [Network] in "
-                + "BepInEx/config/{2}.cfg to the port the tracker sends on.",
-                _config.UDPPort.Value, NoDataWarningMs / 1000, HeadTrackingPlugin.PluginGUID));
+                + "machine on that port, or set UdpPort under [Network] in "
+                + "BepInEx/config/CameraUnlock.ini to the port the tracker sends on.",
+                _config.UdpPort, NoDataWarningMs / 1000));
         }
     }
 }

@@ -10,6 +10,8 @@ An unofficial head tracking mod for Pathologic 2 that moves the view with your h
 - **6DOF positional tracking** - lean, peek and duck with head position, on top of yaw, pitch and roll
 - **Works with any OpenTrack compatible tracker** - free options available for PC, iOS and Android
 
+Settings live in `BepInEx\config\CameraUnlock.ini`, not in the BepInEx `.cfg` file earlier builds used, and BepInEx's ConfigurationManager does not list them. Edit the file with any text editor. See [Configuration](#configuration).
+
 ## Requirements
 
 - [Pathologic 2](https://store.steampowered.com/app/505230/Pathologic_2/) on Steam. The mod is built and verified against the Steam copy's 64-bit `Pathologic.exe`, and Steam is the only store the installer finds by itself. A copy from another store has not been tested; to try one, pass its install folder to the installer as shown under [Standalone Installer](#standalone-installer).
@@ -27,7 +29,7 @@ same installer ZIP from source (see [Building from Source](#building-from-source
 2. Extract it anywhere.
 3. Double-click `install.cmd`. It finds your Steam copy of Pathologic 2, extracts the bundled BepInEx 5 (x64) into the game folder if it is not already there, and places the three mod DLLs in `BepInEx\plugins\`.
 4. Configure OpenTrack to output UDP to `127.0.0.1:4242`. See [Setting Up OpenTrack](#setting-up-opentrack).
-5. Launch the game. The mod writes `BepInEx\config\com.cameraunlock.pathologic2.headtracking.cfg` on its first run.
+5. Launch the game. The mod writes `BepInEx\config\CameraUnlock.ini` on its first run.
 
 If the installer cannot find your game, point it at the install folder yourself.
 Either set the environment variable:
@@ -124,7 +126,6 @@ Two equivalent binding sets - use whichever your keyboard has:
 | Toggle tracking     | `End`       | `Ctrl+Shift+Y`  |
 | Cycle tracking mode | `Page Up`   | `Ctrl+Shift+G`  |
 | Toggle yaw mode     | `Page Down` | `Ctrl+Shift+H`  |
-| Toggle aim dot      | `Insert`    | `Ctrl+Shift+U`  |
 
 `Page Up` / `Ctrl+Shift+G` cycles tracking mode:
 
@@ -136,111 +137,151 @@ Two equivalent binding sets - use whichever your keyboard has:
 `Page Down` / `Ctrl+Shift+H` switches yaw between world-locked (horizon-stable,
 the default) and camera-local, which follows the camera's own up axis.
 
-`Insert` / `Ctrl+Shift+U` switches the mod's aim dot on and off. The game's own
-interaction prompt keeps following the aim line either way - it is the game's
-marker, and leaving it in the middle of a decoupled view would point it at the
-wrong thing.
+The tracking mode and the yaw mode are saved to `CameraUnlock.ini` the moment
+you change them, so the game starts in them next time. Turning head tracking off
+with `End` lasts until the game closes: the mod starts with head tracking on or
+off as `EnableOnStartup` says.
+
+Every hotkey is a list in the config file, so you can rebind a key, add one or
+remove one there. See [Configuration](#configuration).
+
+The mod draws a dot where the line of the shot stops, because Pathologic 2 draws
+no crosshair of its own. The dot stands down while the game's interaction prompt
+is on screen, and the mod moves that prompt to the same point, so the game's
+marker follows the aim line too.
 
 ## Configuration
 
-Settings live in `BepInEx/config/com.cameraunlock.pathologic2.headtracking.cfg`,
-written the first time the game runs with the mod installed. Every entry carries
-its description, its type and its default above it, and its accepted range where
-it has one. The file is read once at startup, so restart the game after editing
-it. Delete it to reset to defaults. An entry left out of the file falls back to
-its default, so an older config keeps working after an update. BepInEx writes
-the sections in alphabetical order, which is the order they appear in below.
+<!-- cameraunlock:config -->
+The mod reads its settings from `BepInEx\config\CameraUnlock.ini` in the game folder, and creates the file when it starts and finds none. Edit it with any text editor.
+
+A setting set to `default` takes its value from `Defaults.ini`, which every head tracking mod that keeps its settings in `CameraUnlock.ini` reads. Head tracking mods that keep their settings in another file do not read it. Writing a value in place of `default` changes that setting for this game only. When the mod saves a setting that a hotkey changed in game, it writes the new value in place of `default`, so that setting no longer follows `Defaults.ini` in this game until you set it to `default` again.
+
+`Defaults.ini` is `%AppData%\CameraUnlock\Defaults.ini` on Windows; `$XDG_CONFIG_HOME/CameraUnlock/Defaults.ini` on Linux, or `~/.config/CameraUnlock/Defaults.ini` where `XDG_CONFIG_HOME` is not set, under Wine and Proton too; and `~/Library/Application Support/CameraUnlock/Defaults.ini` on macOS. The mod's log, where it writes one, names the file it read.
+
+When the mod starts and finds no `Defaults.ini`, it creates one holding the built-in values, unless Windows runs the game as a packaged app, or the game runs on Linux or macOS without Wine or Proton. The mod never changes `Defaults.ini` after that. Edit it with any text editor.
+
+On Linux and macOS without Wine or Proton, this version reads its settings and saves none: it creates no `CameraUnlock.ini` and a change made in game lasts until the game closes.
+
+BepInEx's ConfigurationManager does not list these settings.
+
+The built-in value of each setting set to `default` below:
+
+- `UdpPort=4242`
+- `EnableOnStartup=true`
+- `WorldSpaceYaw=true`
+- `RotationEnabled=true`
+- `LocalSmoothing=0.0`
+- `RemoteSmoothing=0.15`
+- `PositionEnabled=true`
+- `PositionLimitX=0.3`
+- `PositionLimitY=0.2`
+- `PositionLimitYDown=0.2`
+- `PositionLimitZ=0.4`
+- `PositionLimitZBack=0.1`
+- `CollisionEnabled=true`
+- `CollisionReleaseSmoothing=0.9`
+- `ToggleKey=End, Ctrl+Shift+Y`
+- `CycleTrackingModeKey=PageUp, Ctrl+Shift+G`
+- `YawModeKey=PageDown, Ctrl+Shift+H`
+
+With every setting at its default, the file reads:
 
 ```ini
-[Aim]
-## Physics layers a shot is treated as stopping on, by name. This sets the
-## depth the reticle is drawn at, so it is an allow-list rather than a
-## blacklist.
-AimLayers = Default,Doors,Buildings,Indoor_Transparant_Object,Dynamic,Target,Indoor,Indoor Isolated,Dynamic_Sunless,Ragdoll,Key Building,Unimportant Object,Pond,Terrain
-## Layers whose trigger colliders also stop a shot - the NPC hit boxes.
-AimNpcHitLayers = Npc Hit Colliders
+; Pathologic 2 head tracking settings.
+; Comments start with ; and go on their own line. Text after a value is part of the value.
+; Hotkeys are key names such as End, PageUp or Ctrl+Shift+Y. Separate several with commas; leave empty for none.
+; A setting set to default takes its value from Defaults.ini, which every head tracking mod
+; that keeps its settings in CameraUnlock.ini reads: %AppData%\CameraUnlock\Defaults.ini on
+; Windows, $XDG_CONFIG_HOME/CameraUnlock/Defaults.ini (normally ~/.config/CameraUnlock) on
+; Linux, under Wine and Proton too, and ~/Library/Application Support/CameraUnlock/Defaults.ini
+; on macOS. The log names the file it read. Write a value instead of default to change that
+; setting for this game only.
 
-[Collision]
-## Cut a lean back to whatever the level leaves room for, so the view never
-## ends up inside a wall. No effect in rotation-only mode. Off by default until
-## the sweep has been seen engaging on a real wall in this game.
-CollisionEnabled = false
-## Distance in meters the eye is held off a surface. Floored at runtime at one
-## and a half times the camera's near clip plane, which is 0.025 m here, so
-## this value is what decides the standoff. Maximum 0.6.
-CollisionMargin = 0.15
-## How fast the lean opens back up once an obstruction clears. 0.9 is a 200ms
-## time constant. Tightening is never smoothed.
-CollisionReleaseSmoothing = 0.9
-## Physics layers the lean sweep treats as solid, by name
-CollisionLayers = Default,Doors,Buildings,Indoor,Indoor Isolated,Key Building,Terrain,InvisibleWall
-
-[Diagnostics]
-## One line a second carrying the applied pose, lean, aim distance and reticle
-## offset together
-LogAimGeometry = false
-## Peak frame gaps, mod callback durations and garbage collections every ten seconds
-LogFrameTiming = false
-## The camera set, the physics layer table and the HUD element the prompt is
-## moved through, once per world load
-LogSceneSurvey = false
-
-[General]
-## Whether head tracking is enabled when the game starts
-EnabledOnStartup = true
-## Whether to show a notification when the plugin initializes
-ShowStartupNotification = true
-## Yaw mode: true = horizon-locked yaw (default), false = camera-local
-WorldSpaceYaw = true
-
-[Keybindings]
-## Unity KeyCode names, so PageUp rather than Page Up
-ToggleKey = End
-CycleTrackingModeKey = PageUp
-YawModeKey = PageDown
-ToggleReticleKey = Insert
+[CameraUnlock]
+; Written by the mod. Leave this section in place.
+ConfigFormat=1
 
 [Network]
-## UDP port to listen for OpenTrack data (1024-65535)
-UDPPort = 4242
+; UDP port the mod receives tracker data on (OpenTrack protocol).
+UdpPort=default
 
-[Position]
-## Positional tracking: lean in and out, peek side to side, duck
-PositionEnabled = true
-PositionSensitivityX = 1
-PositionSensitivityY = 1
-PositionSensitivityZ = 1
-## Movement envelope in meters
-PositionLimitX = 0.3
-PositionLimitY = 0.2
-PositionLimitZ = 0.4
-PositionLimitZBack = 0.1
-## Distance from the neck pivot to the tracked point on your face, in meters.
-## Leave at 0 unless your tracker sends a neck-pivoted position it does not
-## already correct itself.
-TrackerPivotForward = 0
-
-[Sensitivity]
-## Multipliers for head rotation (0.1-3.0)
-YawSensitivity = 1
-PitchSensitivity = 1
-RollSensitivity = 1
+[General]
+; true: head tracking is on when the game starts. ToggleKey turns it on and off.
+EnableOnStartup=default
+; true: yaw turns around the world's up axis. false: around the camera's own up axis.
+WorldSpaceYaw=default
+; true: turning your head turns the view.
+; Tracking mode at startup, with PositionEnabled. The mode hotkey changes both.
+RotationEnabled=default
 
 [Smoothing]
-## Tracker running on this machine (loopback). 0 = none, 1 = heavy.
-## 0.0 is a 20ms time constant and 1.0 is a 10s one. Both hold at any frame rate.
-LocalSmoothing = 0
-## Tracker on a remote network device. 0 = none, 1 = heavy.
-RemoteSmoothing = 0.15
+; Smoothing when the tracker runs on this PC. 0 is the least, 1 the most.
+LocalSmoothing=default
+; Smoothing when the tracker is another device on the network, such as a phone.
+; 0 is the least, 1 the most.
+RemoteSmoothing=default
 
-[UI]
-## Toast when the OpenTrack connection is lost or restored
-ShowConnectionNotifications = true
-## Draw a dot where the line of the shot stops. Pathologic 2 draws no crosshair
-## of its own, so with the view decoupled from aim there is otherwise nothing
-## marking where a revolver, rifle or shotgun is pointed.
-ShowReticle = true
+[Position]
+; true: moving your head moves the view.
+; Tracking mode at startup, with RotationEnabled. The mode hotkey changes both.
+PositionEnabled=default
+; How far, in metres, leaning left or right can move the view.
+PositionLimitX=default
+; How far, in metres, raising your head can move the view.
+PositionLimitY=default
+; How far, in metres, lowering your head can move the view.
+PositionLimitYDown=default
+; How far, in metres, leaning forward can move the view.
+PositionLimitZ=default
+; How far, in metres, leaning back can move the view.
+PositionLimitZBack=default
+; true: leaning stops at walls instead of moving the view through them.
+CollisionEnabled=default
+; How far, in metres, the view is held off a wall when you lean into it.
+; The mod raises it to clear the camera's near clip distance if it does not.
+CollisionMargin=0.15
+; How gently the view eases back out after a wall stopped a lean.
+; 0 is the quickest, 1 the slowest.
+CollisionReleaseSmoothing=default
+; Physics layers, by name, that stop a lean. A name this build of the game
+; does not define is skipped and named in the log.
+; CollisionLayers=Default, Doors, Buildings, Indoor, Indoor Isolated, Key Building, Terrain, InvisibleWall
+
+[Hotkeys]
+; Turns head tracking on and off.
+ToggleKey=default
+; Changes the tracking mode: rotation and position, rotation only, position only.
+CycleTrackingModeKey=default
+; Switches yaw between the world's up axis and the camera's own (WorldSpaceYaw).
+YawModeKey=default
+
+[Notifications]
+; true: show whether head tracking is on, and its hotkeys, when the game starts.
+ShowStartupNotification=true
+; true: show a message when tracker data starts or stops arriving.
+ShowConnectionNotifications=true
+
+[Aim]
+; Physics layers, by name, that a shot stops on. The aim dot and the game's
+; interaction prompt are drawn on the first of them along your aim. A name this
+; build of the game does not define is skipped and named in the log.
+; AimLayers=Default, Doors, Buildings, Indoor_Transparant_Object, Dynamic, Target, Indoor, Indoor Isolated, Dynamic_Sunless, Ragdoll, Key Building, Unimportant Object, Pond, Terrain
+; Layers whose trigger colliders also stop a shot: the game hangs its NPC hit
+; boxes on triggers.
+; AimNpcHitLayers=Npc Hit Colliders
+
+[Diagnostics]
+; true: log peak frame gaps, the mod's own time per frame and garbage collections
+; every ten seconds.
+LogFrameTiming=false
+; true: log the applied pose, lean, aim distance and aim dot position once a second.
+LogAimGeometry=false
+; true: log the cameras, the physics layer table and the HUD element the prompt
+; is moved through, once per world load.
+LogSceneSurvey=false
 ```
+<!-- /cameraunlock:config -->
 
 ### Field of view
 
@@ -270,7 +311,7 @@ folder, written whenever `Enabled` is `true` under `[Logging.Disk]` in
 
 **No tracking response:**
 
-- Check OpenTrack is running with output set to UDP `127.0.0.1:4242`, and that the port matches `UDPPort`.
+- Check OpenTrack is running with output set to UDP `127.0.0.1:4242`, and that the port matches `UdpPort` in `BepInEx\config\CameraUnlock.ini`.
 - The log writes `No tracker data on UDP port 4242` when nothing has reached the mod in the fifteen seconds after it takes the port. That line means the mod is listening and the packets are not arriving, so look at the tracker, the port and the firewall rather than at the game.
 - Press `End` (or `Ctrl+Shift+Y`) to toggle tracking on.
 - Check your firewall is not blocking UDP port `4242`.
@@ -297,7 +338,7 @@ folder, written whenever `Enabled` is `true` under `[Logging.Disk]` in
 
 **Leaning still puts the view through a wall:**
 
-- `CollisionEnabled` ships `false`. Set it to `true` to have the mod cut a lean back to whatever the level leaves room for. The log lists the collision layer names it matched in this build and warns about any it could not, and writes one line the first time the sweep runs.
+- Check that `CollisionEnabled` is `true`, or `default` with `CollisionEnabled=true` in `Defaults.ini`. With it on, the mod cuts a lean back to whatever the level leaves room for. The log lists the collision layer names it matched in this build and warns about any it could not, and writes one line the first time the sweep runs.
 - Raise `CollisionMargin`.
 
 ## Updating
