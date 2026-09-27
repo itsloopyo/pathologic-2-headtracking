@@ -39,9 +39,8 @@ Write-DeploymentSuccess `
     -DeployPath $result.DeployedDllPath `
     -Controls @(
         "End       - Toggle head tracking on/off",
-        "Page Up   - Cycle tracking mode (full / rotation-only / position-only)",
-        "Page Down - Toggle yaw mode (world-locked / camera-local)",
-        "Insert    - Toggle the aim dot on/off",
+        "Page Up   - Cycle tracking mode (full / rotation-only / position-only), saved",
+        "Page Down - Toggle yaw mode (world-locked / camera-local), saved",
         "",
-        "No nav cluster? Chords: Ctrl+Shift+ Y=Toggle G=Mode H=Yaw U=Aim dot"
+        "No nav cluster? Chords: Ctrl+Shift+ Y=Toggle G=Mode H=Yaw"
     )

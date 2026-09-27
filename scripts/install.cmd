@@ -35,7 +35,7 @@ set "BEPINEX_SUBFOLDER="
 :: Subfolder under BepInEx\plugins\ to deploy into. Empty lays the DLLs flat.
 set "PLUGIN_SUBFOLDER="
 :: Post-install help text. `&echo ` starts each further line.
-set "MOD_CONTROLS=Controls:&echo   End       - Toggle head tracking on/off&echo   Page Up   - Cycle tracking mode (full / rotation only / position only)&echo   Page Down - Toggle yaw mode (world-locked / camera-local)&echo   Insert    - Toggle the aim dot on/off&echo.&echo   No nav cluster? Ctrl+Shift+ Y=toggle G=mode H=yaw U=aim dot"
+set "MOD_CONTROLS=Controls:&echo   End       - Toggle head tracking on/off&echo   Page Up   - Cycle tracking mode (full / rotation only / position only), saved&echo   Page Down - Toggle yaw mode (world-locked / camera-local), saved&echo.&echo   No nav cluster? Ctrl+Shift+ Y=toggle G=mode H=yaw"
 :: Not used by this mod. Set blank so a value another mod's wrapper left in
 :: the same console does not reach the body.
 set "IL2CPP_VENDOR_DIR_NAME="
