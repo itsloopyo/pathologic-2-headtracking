@@ -17,7 +17,7 @@ namespace Pathologic2HeadTracking.ConfigTests.ConfigDifferential
     /// legacy file into a new CameraUnlock.ini (the migration), over every input. What may differ
     /// is only what data/config-format.json approves: pose shaping (the sensitivities), the neck
     /// pivot, the aim dot's switch and toggle key, the lean collision switch shipped off pending
-    /// verification, and a hotkey on a Ctrl, Shift or Alt key alone.
+    /// verification, and a hotkey on a Ctrl, Shift or Alt key alone or on a KeyCode with no name.
     /// </summary>
     public class MigrationTests : IDisposable
     {
@@ -42,7 +42,7 @@ namespace Pathologic2HeadTracking.ConfigTests.ConfigDifferential
         public void ComparisonTwo()
         {
             var failures = new List<string>();
-            int migrated = 0, deferred = 0, created = 0, refused = 0;
+            int migrated = 0, created = 0, refused = 0, unnamed = 0;
             foreach (KeyValuePair<string, byte[]> input in Corpus.Inputs())
             {
                 string where = input.Key + ": ";
@@ -74,49 +74,36 @@ namespace Pathologic2HeadTracking.ConfigTests.ConfigDifferential
                 var poseShaping = new List<PoseShapingValue>();
                 LegacyFollowsDefaultsIni follows = LegacyMigration.Map(import.Values, expected, dropped, poseShaping);
                 CheckRules(failures, where, import, expected, dropped, poseShaping);
+                if (dropped.Any(d => d.Rule == DropRule.KeyCodeOutOfRange)) unnamed++;
 
-                // A row left to Defaults.ini holds what default gives, deferred or migrated, which
-                // under the scratch Defaults.ini is the built-in value. That differs from the import
+                // A row left to Defaults.ini holds what default gives, which under the scratch
+                // Defaults.ini is the built-in value. That differs from the import
                 // only on CollisionEnabled, which shipped off while its built-in value is on; every
                 // other row the import leaves to Defaults.ini holds the shipped value, which is the
                 // built-in one.
                 if (follows.Concepts.Contains(ConfigConcepts.CollisionEnabled)) expected.CollisionEnabled = Migration.Defaults().CollisionEnabled;
 
-                if (Unwritable(expected) != null)
+                Check(failures, where, m.Loaded.Status == ConfigLoadStatus.Migrated, "status " + m.Loaded.Status + ", not Migrated" + (m.Loaded.Reason == null ? "" : " (" + m.Loaded.Reason + ")"));
+                if (m.Loaded.Status != ConfigLoadStatus.Migrated) continue;
+                Check(failures, where, SameFields(expected, m.Loaded.Config), Difference(expected, m.Loaded.Config));
+                Check(failures, where, Names(m) == Pathologic2ConfigOwner.FileName + ", " + BepInExHost.Guid + ".cfg", "the folder holds " + Names(m));
+                foreach (DroppedValue d in dropped)
                 {
-                    // A hotkey the published build read as a KeyCode with no name: no codec
-                    // writes it and no approved rule covers it, so the owner defers the import and
-                    // the session runs on what it read.
-                    Check(failures, where, m.Loaded.Status == ConfigLoadStatus.Deferred, "status " + m.Loaded.Status + ", not Deferred");
-                    Check(failures, where, m.Loaded.Reason.Contains("cannot be converted"), "reason: " + m.Loaded.Reason);
-                    Check(failures, where, Names(m) == BepInExHost.Guid + ".cfg", "the folder holds " + Names(m));
-                    Check(failures, where, SameFields(expected, m.Loaded.Config), "the deferred session does not run on the import: " + Difference(expected, m.Loaded.Config));
-                    deferred++;
+                    string line = m.LegacyPath + ": " + d.Describe();
+                    Check(failures, where, m.Loaded.Log.Contains(line), "the log does not name " + d.Describe());
                 }
-                else
-                {
-                    Check(failures, where, m.Loaded.Status == ConfigLoadStatus.Migrated, "status " + m.Loaded.Status + ", not Migrated" + (m.Loaded.Reason == null ? "" : " (" + m.Loaded.Reason + ")"));
-                    if (m.Loaded.Status != ConfigLoadStatus.Migrated) continue;
-                    Check(failures, where, SameFields(expected, m.Loaded.Config), Difference(expected, m.Loaded.Config));
-                    Check(failures, where, Names(m) == Pathologic2ConfigOwner.FileName + ", " + BepInExHost.Guid + ".cfg", "the folder holds " + Names(m));
-                    foreach (DroppedValue d in dropped)
-                    {
-                        string line = m.LegacyPath + ": " + d.Describe();
-                        Check(failures, where, m.Loaded.Log.Contains(line), "the log does not name " + d.Describe());
-                    }
-                    string lint = Lint(File.ReadAllBytes(m.ConfigPath));
-                    Check(failures, where, lint == null, "the migrated file " + lint);
-                    SecondLoad(failures, where, m);
-                    migrated++;
-                }
+                string lint = Lint(File.ReadAllBytes(m.ConfigPath));
+                Check(failures, where, lint == null, "the migrated file " + lint);
+                SecondLoad(failures, where, m);
+                migrated++;
                 LegacyKept(failures, where, m, input.Value);
             }
 
             Assert.True(failures.Count == 0, string.Join("\n", failures.Take(40).ToArray()));
             Assert.True(migrated > 500, migrated + " inputs migrated");
             Assert.True(created == 1, created + " inputs were a first start");
-            Assert.True(deferred > 0, "no input deferred, so nothing checks what a deferred session polls");
-            Assert.True(refused + deferred < migrated / 5, refused + " refused by BepInEx and " + deferred + " deferred, of " + migrated);
+            Assert.True(unnamed > 0, "no input holds a KeyCode with no name, so nothing checks N1");
+            Assert.True(refused < migrated / 5, refused + " refused by BepInEx, of " + migrated);
         }
 
         /// <summary>
@@ -329,6 +316,31 @@ namespace Pathologic2HeadTracking.ConfigTests.ConfigDifferential
         }
 
         /// <summary>
+        /// N1: a legacy hotkey on a KeyCode core's key list has no name for, a number BepInEx read
+        /// into the enum, imports as unbound, logged as KeyCodeOutOfRange, and the player keeps the
+        /// Ctrl+Shift chord ChordHotkeys polled beside it.
+        /// </summary>
+        [Fact]
+        public void AKeyCodeWithNoNameUnbindsAndKeepsTheChord()
+        {
+            Assert.False(KeyBindings.HasName(10));
+            byte[] edited = Edit(Corpus.FirstRun("dev"), "YawModeKey", "10");
+            var dropped = new List<DroppedValue>();
+            LegacyFollowsDefaultsIni follows = MapOf(edited, dropped);
+            Assert.DoesNotContain(ConfigConcepts.YawModeKey, follows.Concepts);
+            DroppedValue unnamed = dropped.Single(d => d.Rule == DropRule.KeyCodeOutOfRange);
+            Assert.Equal(LegacyConfigReader.Keybindings, unnamed.Section);
+            Assert.Equal("YawModeKey", unnamed.Key);
+            Assert.Equal("10", unnamed.Value);
+
+            Migration m = Migration.Run(Path.Combine(scratch, "unnamed"), edited, defaults);
+            Assert.Equal(ConfigLoadStatus.Migrated, m.Loaded.Status);
+            Assert.Equal("Ctrl+Shift+H", m.Loaded.Config.YawModeKeyName);
+            Assert.Equal("Ctrl+Shift+H", FileRows(m.ConfigPath)["[Hotkeys] YawModeKey"]);
+            Assert.Contains(m.LegacyPath + ": " + unnamed.Describe(), m.Loaded.Log);
+        }
+
+        /// <summary>
         /// The tracker pivot is no setting: a TrackerPivotForward the player changed is dropped and
         /// logged, and the mod keeps the 0 it shipped.
         /// </summary>
@@ -511,6 +523,22 @@ namespace Pathologic2HeadTracking.ConfigTests.ConfigDifferential
             Check(failures, where, mapped.CollisionEnabled == l.CollisionEnabled
                 && LegacyReading.SameValue(mapped.CollisionMargin, l.CollisionMargin)
                 && LegacyReading.SameValue(mapped.CollisionReleaseSmoothing, l.CollisionReleaseSmoothing), "collision");
+
+            // N2 and N4 never apply: each number the map carries had an AcceptableValueRange, which
+            // BepInEx clamps a value into, NaN and infinities included, and each of those ranges
+            // lies inside the row's. ClampToRange throws on a value that is not finite.
+            var clamped = new List<DroppedValue>();
+            LegacyNormalisations.ClampToRange(ConfigConcepts.UdpPort, l.UDPPort, LegacyConfigReader.Network, "UDPPort", clamped);
+            LegacyNormalisations.ClampToRange(ConfigConcepts.LocalSmoothing, l.LocalSmoothing, LegacyConfigReader.Smoothing, "LocalSmoothing", clamped);
+            LegacyNormalisations.ClampToRange(ConfigConcepts.RemoteSmoothing, l.RemoteSmoothing, LegacyConfigReader.Smoothing, "RemoteSmoothing", clamped);
+            LegacyNormalisations.ClampToRange(ConfigConcepts.PositionLimitX, l.PositionLimitX, LegacyConfigReader.Position, "PositionLimitX", clamped);
+            LegacyNormalisations.ClampToRange(ConfigConcepts.PositionLimitY, l.PositionLimitY, LegacyConfigReader.Position, "PositionLimitY", clamped);
+            LegacyNormalisations.ClampToRange(ConfigConcepts.PositionLimitYDown, l.PositionLimitY, LegacyConfigReader.Position, "PositionLimitY", clamped);
+            LegacyNormalisations.ClampToRange(ConfigConcepts.PositionLimitZ, l.PositionLimitZ, LegacyConfigReader.Position, "PositionLimitZ", clamped);
+            LegacyNormalisations.ClampToRange(ConfigConcepts.PositionLimitZBack, l.PositionLimitZBack, LegacyConfigReader.Position, "PositionLimitZBack", clamped);
+            LegacyNormalisations.ClampToRange(ConfigConcepts.CollisionMargin, l.CollisionMargin, LegacyConfigReader.Collision, "CollisionMargin", clamped);
+            LegacyNormalisations.ClampToRange(ConfigConcepts.CollisionReleaseSmoothing, l.CollisionReleaseSmoothing, LegacyConfigReader.Collision, "CollisionReleaseSmoothing", clamped);
+            Check(failures, where, clamped.Count == 0, "N4 clamps " + string.Join("; ", clamped.Select(d => d.Describe()).ToArray()));
             Check(failures, where, string.Join("|", mapped.CollisionLayers) == Migration.ResolvedNames(l.CollisionLayers)
                 && string.Join("|", mapped.AimLayers) == Migration.ResolvedNames(l.AimLayers)
                 && string.Join("|", mapped.AimNpcHitLayers) == Migration.ResolvedNames(l.AimNpcHitLayers), "layers");
@@ -537,9 +565,10 @@ namespace Pathologic2HeadTracking.ConfigTests.ConfigDifferential
                 string bindings = Migration.Polled(action.Value);
                 string published = import.Hotkeys[action.Key];
                 string key = action.Key == "Toggle" ? "ToggleKey" : action.Key + "Key";
-                if (IsModifier(modifierKeys[key]))
+                if (IsModifier(modifierKeys[key]) || HasNoName(modifierKeys[key]))
                 {
-                    // N3: the modifier alone is unbound, the chord kept.
+                    // N3 and N1: the modifier alone or the KeyCode with no name is unbound, the
+                    // chord kept.
                     published = published.Substring(published.IndexOf(", ", StringComparison.Ordinal) + 2);
                 }
                 Check(failures, where, bindings == published, action.Key + " polls " + bindings + ", the published build " + import.Hotkeys[action.Key]);
@@ -570,6 +599,7 @@ namespace Pathologic2HeadTracking.ConfigTests.ConfigDifferential
             foreach (KeyValuePair<string, KeyCode> hotkey in modifierKeys)
             {
                 if (IsModifier(hotkey.Value)) expectedDropped.Add("ModifierKey [" + LegacyConfigReader.Keybindings + "] " + hotkey.Key);
+                if (HasNoName(hotkey.Value)) expectedDropped.Add("KeyCodeOutOfRange [" + LegacyConfigReader.Keybindings + "] " + hotkey.Key);
             }
             if (l.ToggleReticleKey != KeyCode.None) expectedDropped.Add("Reticle [" + LegacyConfigReader.Keybindings + "] ToggleReticleKey");
             if (!l.ShowReticle) expectedDropped.Add("Reticle [" + LegacyConfigReader.UI + "] ShowReticle");
@@ -584,21 +614,14 @@ namespace Pathologic2HeadTracking.ConfigTests.ConfigDifferential
             return key >= KeyCode.RightShift && key <= KeyCode.LeftAlt;
         }
 
+        private static bool HasNoName(KeyCode key)
+        {
+            return key != KeyCode.None && !KeyBindings.HasName((int)key);
+        }
+
         private static object[] Shaping(string section, string key, float value, float shipped)
         {
             return new object[] { section, key, value == shipped };
-        }
-
-        // The first hotkey list no codec writes, or null.
-        private static string Unwritable(Pathologic2Config c)
-        {
-            foreach (string list in new[] { c.ToggleKeyName, c.CycleTrackingModeKeyName, c.YawModeKeyName })
-            {
-                KeyBinding[] bindings;
-                string error;
-                if (!KeyBindings.TryParse(list, out bindings, out error)) return list;
-            }
-            return null;
         }
 
         private static bool SameFields(Pathologic2Config a, Pathologic2Config b)
