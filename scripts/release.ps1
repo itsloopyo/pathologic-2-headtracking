@@ -43,25 +43,6 @@ $pixiTomlPath = Join-Path $projectDir "pixi.toml"
 
 Import-Module (Join-Path $projectDir "cameraunlock-core\powershell\ReleaseWorkflow.psm1") -Force
 
-# Mirrors New-ChangelogFromCommits' insertion so a -Force maintenance entry
-# lands in the same place with the same shape.
-function Add-MaintenanceChangelogEntry {
-    param([string]$Path, [string]$NewVersion)
-    $date = Get-Date -Format 'yyyy-MM-dd'
-    $entry = "## [$NewVersion] - $date`n`n### Changed`n`n- Maintenance release (no user-facing changes).`n`n"
-    $changelog = Get-Content $Path -Raw -Encoding UTF8
-    if ($changelog -match '(?s)(# Changelog.*?)(## \[)') {
-        $changelog = $changelog -replace '(?s)(# Changelog.*?\n\n)', "`$1$entry"
-    } else {
-        $changelog = $changelog -replace '(?s)(# Changelog.*?\n)', "`$1$entry"
-    }
-    $changelog = $changelog.TrimEnd() + "`n"
-    # UTF-8 without a BOM, like every other file this script rewrites. Set-Content
-    # defaults to the system ANSI codepage on Windows PowerShell 5.1, which mangles
-    # any non-ASCII character a changelog entry happens to carry.
-    [System.IO.File]::WriteAllText($Path, $changelog, (New-Object System.Text.UTF8Encoding $false))
-}
-
 Write-Host "=== Pathologic 2 Head Tracking Release ===" -ForegroundColor Cyan
 Write-Host ""
 
@@ -136,35 +117,24 @@ Write-Host ""
 # since the last tag is noise, and running it before anything is mutated means
 # that abort leaves a clean tree rather than a half-applied version bump.
 Write-Host "Generating CHANGELOG from commits..." -ForegroundColor Cyan
-if (-not (git tag -l)) {
-    $date = Get-Date -Format 'yyyy-MM-dd'
-    [System.IO.File]::WriteAllText(
-        $changelogPath,
-        "# Changelog`n`n## [$Version] - $date`n`nFirst release.`n",
-        (New-Object System.Text.UTF8Encoding $false))
-    Write-Host "  First release - wrote initial CHANGELOG entry" -ForegroundColor Gray
-} else {
-    try {
-        New-ChangelogFromCommits -ChangelogPath $changelogPath -Version $Version -ArtifactPaths @(
-            "src/Pathologic2HeadTracking/",
-            "cameraunlock-core",
-            "scripts/",
-            "launcher-manifest.json",
-            "assets/",
-            "README.md",
-            "CHANGELOG.md",
-            "LICENSE",
-            ".github/"
-        )
-    } catch {
-        if (-not $Force) {
-            Write-Host "Error: $($_.Exception.Message)" -ForegroundColor Red
-            Write-Host "No user-facing changes to release. Re-run with -Force for a maintenance release." -ForegroundColor Yellow
-            exit 1
-        }
-        Write-Host "No user-facing commits since last tag - writing maintenance entry (-Force)." -ForegroundColor Yellow
-        Add-MaintenanceChangelogEntry -Path $changelogPath -NewVersion $Version
+try {
+    New-ChangelogFromCommits -ChangelogPath $changelogPath -Version $Version -ArtifactPaths @(
+        "src/Pathologic2HeadTracking/",
+        "cameraunlock-core",
+        "scripts/",
+        "launcher-manifest.json",
+        "assets/",
+        "README.md",
+        "CHANGELOG.md",
+        "LICENSE",
+        ".github/"
+    ) -Maintenance:$Force
+} catch {
+    Write-Host "Error: $($_.Exception.Message)" -ForegroundColor Red
+    if (-not $Force) {
+        Write-Host "No user-facing changes to release. Re-run with -Force for a maintenance release." -ForegroundColor Yellow
     }
+    exit 1
 }
 
 # Step 2: the canonical version, in the csproj.
