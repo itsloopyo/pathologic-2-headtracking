@@ -97,6 +97,18 @@ if (git tag -l $tagName) {
     exit 1
 }
 
+Write-Host "Running the full test suite..." -ForegroundColor Cyan
+Push-Location $projectDir
+try {
+    pixi run test
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Error: pixi run test failed. Nothing was changed." -ForegroundColor Red
+        exit 1
+    }
+} finally {
+    Pop-Location
+}
+
 # THIRD-PARTY-NOTICES.md names the cameraunlock-core commit compiled into the
 # release ZIPs, and a submodule bump does not touch it. Packaging refuses to
 # ship that mismatch, so catch it here rather than in CI after the tag has
