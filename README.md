@@ -4,6 +4,13 @@
 
 An unofficial head tracking mod for Pathologic 2 that moves the view with your head while your mouse or controller keeps aiming, driven by a webcam, phone, or any OpenTrack compatible tracker, with no VR headset required.
 
+> [!IMPORTANT]
+> **I’ve moved all my modding to [HeadStart](https://github.com/itsloopyo/headstart).**
+>
+> Got a webcam? You’re ready to look around corners and lean into turns. Install HeadStart once, turn on **Auto head tracking**, and launch your games as usual. HeadStart kicks in whenever you switch to a supported game.
+>
+> It’s free on Windows and Linux, works with OpenTrack too, and even lets you play some games in stereoscopic 3D or VR. [Get HeadStart and see which games are supported](https://github.com/itsloopyo/headstart#supported-games).
+
 ## Features
 
 - **Decoupled look and aim** - head tracking moves the view; weapons and interactions stay on your mouse or controller
@@ -376,7 +383,6 @@ pixi run package    # create the installer release ZIP
 ## Community & Support
 
 - Discord: [Loop's Head Tracking Hangout](https://discord.com/invite/dxyZdyFNT9) - setup help, bug reports, and new-release announcements
-- [Lopari](https://lopari.app) - free Windows launcher with one-click install and launch for the released head-tracking mods
 - [Headcam](https://headcam.app) - free app that turns your iPhone or Android phone into the head tracker
 
 ## License
